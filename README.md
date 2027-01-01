@@ -8,6 +8,10 @@ Battery charge limiter for HP laptops on Pop!_OS and COSMIC. It includes a COSMI
 
 The limiter stops charging at a chosen percentage. It resumes charging at a lower percentage. The firmware supports only "charge" and "inhibit". A small root daemon enforces the percentage band and polls the battery.
 
+<p align="center">
+  <img src="resources/screenshot.png" width="360" alt="Charge Limit popup on COSMIC">
+</p>
+
 ## Why
 
 The HP `hp-wmi` kernel driver does not expose charge control on every board. This machine has the firmware methods. The driver does not connect them. This project calls the methods through `acpi_call`.
@@ -109,13 +113,26 @@ Then open **Settings → Desktop → Panel → Add applet**. Select **Charge Lim
 
 ### Applet
 
-Click the panel icon. The popup shows these controls:
+Click the panel icon. The panel shows the battery level and a marker at the stop limit. The popup shows the current charge and state:
 
-- **Charge limit** toggle: turns the limiter on or off. The off state restores firmware auto mode immediately.
+- **Charge limit** toggle: turns the limiter on or off. The off state restores firmware automatic mode immediately.
 - **Stop charging at**: inhibits charging at or above this percentage.
-- **Resume charging at**: allows charging again at or below this percentage.
+- **Resume charging at**: restores automatic charging at or below this percentage.
+- **Preset**: sets a common band. **Longevity** is 60/80, **Balanced** is 75/80, and **Full** is 95/100. Other values show **Custom**.
+- **Battery history**: shows the charge over about the last 20 minutes.
 
-The daemon saves changes when you release a slider.
+The header shows one of these states: **Charging**, **Holding**, **On battery**, or **Off**. While charging, the subtitle shows an estimated time until `STOP`. The estimate uses `energy_full` and `power_now` from `BAT0`. The popup uses the native COSMIC surface, so its theme, corner radius, and frosted background follow the desktop.
+
+The applet polls the daemon every 2 seconds. It does not move a slider while you drag it. The daemon saves changes when you release a slider.
+
+The footer shows the last update time. Hover over **Checks every Ns** to see the firmware read mode, battery status, and socket path. A failed request shows an inline warning, a **Retry** button, and a toast.
+
+If the daemon is not reachable, the popup shows a recovery screen:
+
+- **Kernel module missing**: `/proc/acpi/call` is absent. The screen shows the running kernel and the command to install the matching headers, rebuild `acpi_call` for that kernel, and load the module.
+- **Service offline**: the socket exists, but the daemon does not answer. The screen shows `sudo systemctl start hp-charge-limit`.
+
+Use **Retry** to check again, or **Copy command** to copy the recovery command.
 
 ### CLI
 
@@ -208,8 +225,8 @@ journalctl -u hp-charge-limit -n 50 --no-pager
 ls -l /run/hp-charge-limit.sock
 ```
 
-- **The applet says "daemon not reachable".** The service is not running, or your user is not in `SOCKET_GROUP`.
-- **`/proc/acpi/call` is missing after a kernel update.** `acpi_call` is a DKMS module, so it must be built for each kernel. The `dkms` package hooks in `/etc/kernel/postinst.d/dkms` and `/etc/kernel/header_postinst.d/dkms` rebuild it automatically when a kernel and its headers install. If those hooks are missing, restore them with `sudo apt install --reinstall dkms`. If the matching `linux-headers` package is missing, the applet shows the kernel version and the command to rebuild the module.
+- **The applet shows "Service offline" or "daemon not reachable".** The service is not running, or your user is not in `SOCKET_GROUP`.
+- **The applet shows "Kernel module missing".** `/proc/acpi/call` does not exist. Run the command on the screen to install headers for the running kernel, rebuild `acpi_call`, and load the module. `acpi_call` is a DKMS module, so it must be built for each kernel. The `dkms` package hooks in `/etc/kernel/postinst.d/dkms` and `/etc/kernel/header_postinst.d/dkms` rebuild it automatically when a kernel and its headers install. If those hooks are missing, restore them with `sudo apt install --reinstall dkms`.
 - **The firmware refuses the write.** The reply contains an HP error code (`0x34` EC busy, `0x35` not allowed, `0x36` conflict, `0x37` EC error). The daemon logs the code.
 - **The battery status says Charging or Full while `GBCO` reports inhibit.** Some firmware does this. The `GBCO` mode is the source of truth.
 
@@ -225,7 +242,7 @@ ls -l /run/hp-charge-limit.sock
 ```
 daemon/     Python daemon, config, systemd unit
 applet/     Rust COSMIC applet (libcosmic)
-resources/  Desktop entry, app icon, symbolic panel icon
+resources/  Desktop entry, app icons, applet screenshot
 ```
 
 ## License

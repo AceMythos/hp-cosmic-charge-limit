@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use cosmic::app::{Core, Task};
@@ -233,7 +234,12 @@ impl cosmic::Application for App {
                 self.show_history = !self.show_history;
             }
             Message::CopyCommand => {
-                return cosmic::iced::clipboard::write(SERVICE_COMMAND.to_string());
+                let command = if Path::new("/proc/acpi/call").exists() {
+                    SERVICE_COMMAND.to_string()
+                } else {
+                    module_fix_command(&kernel_release())
+                };
+                return cosmic::iced::clipboard::write(command);
             }
             Message::Surface(action) => {
                 return cosmic::task::message(cosmic::Action::Surface(action));
@@ -653,24 +659,48 @@ impl App {
         let on_bg: Color = cosmic.on_bg_color().into();
         let muted = Color::from_rgba(on_bg.r, on_bg.g, on_bg.b, 0.72);
 
-        let mut body = column![
-            text("Service offline").size(24),
-            text("Can’t reach the charge limiter.")
-                .size(14)
-                .class(cosmic::theme::Text::Color(muted)),
-            divider::horizontal::default(),
-            text("Start the background service, then try again.")
-                .size(14)
-                .class(cosmic::theme::Text::Color(muted)),
-            row![
-                button::standard("Retry").on_press(Message::Refresh),
-                button::text("Copy command").on_press(Message::CopyCommand),
-            ]
-            .spacing(8),
-            text::monotext(SERVICE_COMMAND)
+        let mut body = if !Path::new("/proc/acpi/call").exists() {
+            let kernel = kernel_release();
+            column![
+                text("Kernel module missing").size(24),
+                text(format!("acpi_call is not loaded for kernel {kernel}."))
+                    .size(14)
+                    .class(cosmic::theme::Text::Color(muted)),
+                divider::horizontal::default(),
+                text("Install the matching headers, rebuild the module, then load it.")
+                    .size(14)
+                    .class(cosmic::theme::Text::Color(muted)),
+                text::monotext(format!(
+                    "sudo apt install linux-headers-{kernel} && sudo dkms autoinstall -m acpi-call -k {kernel} && sudo modprobe acpi_call"
+                ))
                 .size(12)
                 .class(cosmic::theme::Text::Color(muted)),
-        ]
+                row![
+                    button::standard("Retry").on_press(Message::Refresh),
+                    button::text("Copy command").on_press(Message::CopyCommand),
+                ]
+                .spacing(8),
+            ]
+        } else {
+            column![
+                text("Service offline").size(24),
+                text("Can’t reach the charge limiter.")
+                    .size(14)
+                    .class(cosmic::theme::Text::Color(muted)),
+                divider::horizontal::default(),
+                text("Start the background service, then try again.")
+                    .size(14)
+                    .class(cosmic::theme::Text::Color(muted)),
+                row![
+                    button::standard("Retry").on_press(Message::Refresh),
+                    button::text("Copy command").on_press(Message::CopyCommand),
+                ]
+                .spacing(8),
+                text::monotext(SERVICE_COMMAND)
+                    .size(12)
+                    .class(cosmic::theme::Text::Color(muted)),
+            ]
+        }
         .spacing(12);
 
         if let Some(error) = &self.error {
@@ -731,6 +761,20 @@ fn short_error(error: &str) -> String {
 
 fn read_u64(path: &str) -> Option<u64> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+fn kernel_release() -> String {
+    fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|release| release.trim().to_string())
+        .ok()
+        .filter(|release| !release.is_empty())
+        .unwrap_or_else(|| "the running kernel".to_string())
+}
+
+fn module_fix_command(kernel: &str) -> String {
+    format!(
+        "sudo apt install linux-headers-{kernel}\nsudo dkms autoinstall -m acpi-call -k {kernel}\nsudo modprobe acpi_call"
+    )
 }
 
 fn minutes_to_stop(capacity: u32, stop: u32) -> Option<u32> {

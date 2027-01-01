@@ -62,6 +62,15 @@ sudo modprobe acpi_call
 echo acpi_call | sudo tee /etc/modules-load.d/hp-charge-limit.conf
 ```
 
+Make sure the DKMS kernel install hooks are active. They rebuild `acpi-call` for each new kernel automatically.
+
+```bash
+test -x /etc/kernel/postinst.d/dkms && test -x /etc/kernel/header_postinst.d/dkms
+dpkg -V dkms    # no output means the hooks match the package
+```
+
+If either hook is missing, run `sudo apt install --reinstall dkms`.
+
 Pop!_OS does not support Secure Boot. If you use another distribution with Secure Boot, sign and enroll the DKMS module first.
 
 ### 2. Daemon
@@ -200,7 +209,7 @@ ls -l /run/hp-charge-limit.sock
 ```
 
 - **The applet says "daemon not reachable".** The service is not running, or your user is not in `SOCKET_GROUP`.
-- **`/proc/acpi/call` is missing after a kernel update.** `acpi_call` is a DKMS module, so it must be built for each kernel, and that needs the matching `linux-headers` package. A newer kernel can boot before its headers are installed, and then the module is never built until you install them.
+- **`/proc/acpi/call` is missing after a kernel update.** `acpi_call` is a DKMS module, so it must be built for each kernel. The `dkms` package hooks in `/etc/kernel/postinst.d/dkms` and `/etc/kernel/header_postinst.d/dkms` rebuild it automatically when a kernel and its headers install. If those hooks are missing, restore them with `sudo apt install --reinstall dkms`. If the matching `linux-headers` package is missing, the applet shows the kernel version and the command to rebuild the module.
 - **The firmware refuses the write.** The reply contains an HP error code (`0x34` EC busy, `0x35` not allowed, `0x36` conflict, `0x37` EC error). The daemon logs the code.
 - **The battery status says Charging or Full while `GBCO` reports inhibit.** Some firmware does this. The `GBCO` mode is the source of truth.
 
